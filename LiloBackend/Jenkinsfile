@@ -1,0 +1,78 @@
+pipeline {
+  agent any
+
+  parameters {
+    booleanParam(name: 'PUBLISH_IMAGE', defaultValue: false, description: 'Push the validated API image using the configured dockerhub Jenkins credential.')
+  }
+
+  environment {
+    IMAGE_NAME = 'lilo-api'
+    IMAGE_TAG = "${BUILD_NUMBER}"
+  }
+
+  stages {
+    stage('Checkout') {
+      steps { checkout scm }
+    }
+
+    stage('Flutter Quality') {
+      steps {
+        sh 'flutter pub get'
+        sh 'dart format --output=none --set-exit-if-changed lib test'
+        sh 'flutter analyze'
+        sh 'flutter test --no-pub'
+      }
+    }
+
+    stage('Flutter Android Build') {
+      steps { sh 'flutter build apk --release --no-pub' }
+    }
+
+    stage('.NET Build and Tests') {
+      steps {
+        dir('LiloBackend') {
+          sh 'dotnet restore LiloBackend.sln'
+          sh 'dotnet build LiloBackend.sln --configuration Release --no-restore'
+          sh 'dotnet test LiloBackend.sln --configuration Release --no-build'
+        }
+      }
+    }
+
+    stage('Dependency Security Review') {
+      steps {
+        dir('LiloBackend') {
+          sh 'dotnet list src/Lilo.Api/Lilo.Api.csproj package --vulnerable --include-transitive'
+        }
+      }
+    }
+
+    stage('Docker Build and Validation') {
+      steps {
+        dir('LiloBackend') {
+          sh 'docker build --tag "$IMAGE_NAME:$IMAGE_TAG" .'
+          sh 'docker image inspect "$IMAGE_NAME:$IMAGE_TAG" > /dev/null'
+        }
+      }
+    }
+
+    stage('Publish Image') {
+      when { expression { return params.PUBLISH_IMAGE } }
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASSWORD')]) {
+          dir('LiloBackend') {
+            sh '''
+              echo "$DOCKER_PASSWORD" | docker login --username "$DOCKER_USER" --password-stdin
+              docker tag "$IMAGE_NAME:$IMAGE_TAG" "$DOCKER_USER/$IMAGE_NAME:$IMAGE_TAG"
+              docker push "$DOCKER_USER/$IMAGE_NAME:$IMAGE_TAG"
+              docker logout
+            '''
+          }
+        }
+      }
+    }
+  }
+
+  post {
+    always { cleanWs() }
+  }
+}

@@ -1,30 +1,37 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:lilo/main.dart';
+import 'package:lilo_clone/app.dart';
+import 'package:lilo_clone/controllers/study_controller.dart';
+import 'package:lilo_clone/core/auth_state.dart';
+import 'package:lilo_clone/models.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const LiloApp());
-
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  testWidgets('dashboard renders study progress from the statistics provider',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(
+            (ref) => AuthState(initialToken: 'test-token', loading: false),
+          ),
+          studyStatisticsProvider.overrideWith(
+            (ref) async => Stats(
+              streak: 2,
+              totalSeconds: 3600,
+              longestSeconds: 1800,
+              todaySeconds: 900,
+              week: [0, 300, 600, 0, 0, 0, 900],
+            ),
+          ),
+        ],
+        child: const LiloApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('TODAY'), findsOneWidget);
+    expect(find.text('2 day streak'), findsOneWidget);
+    expect(find.text('15m'), findsOneWidget);
   });
 }

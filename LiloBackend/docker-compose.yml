@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: lilo-db-backend
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lilo
+      POSTGRES_USER: lilo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lilo_dev_password}
+    ports:
+      - "5433:5432"
+    volumes:
+      - lilo_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lilo -d lilo"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lilo-api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Default: Host=db;Port=5432;Database=lilo;Username=lilo;Password=${POSTGRES_PASSWORD:-lilo_dev_password};GSS Encryption Mode=Disable
+      Jwt__Key: ${JWT_SIGNING_KEY:-DEV_ONLY_CHANGE_THIS_KEY_TO_AT_LEAST_32_CHARS}
+      Cors__AllowedOrigins__0: ${APP_ALLOWED_ORIGIN:-http://localhost:3000}
+      Jwt__Issuer: Lilo.Api
+      Jwt__Audience: Lilo.Mobile
+    ports:
+      - "8088:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  lilo_postgres_data:
